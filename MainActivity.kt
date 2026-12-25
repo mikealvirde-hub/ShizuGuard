@@ -94,6 +94,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        ShizukuBridge.requestBinder(this)
         GuardForegroundService.start(this)
 
         setContent {
@@ -101,6 +102,12 @@ class MainActivity : ComponentActivity() {
                 ShizuGuardApp(shizukuSignal = shizukuVersionState.intValue)
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        ShizukuBridge.requestBinder(this)
+        shizukuVersionState.intValue++
     }
 
     override fun onDestroy() {
@@ -146,7 +153,17 @@ fun ShizuGuardApp(shizukuSignal: Int) {
     }
 
     LaunchedEffect(shizukuSignal, userWhitelist) {
+        ShizukuBridge.requestBinder(context)
         refreshRam()
+    }
+
+    LaunchedEffect(currentTab, userWhitelist) {
+        while (currentTab == 0) {
+            delay(5000L)
+            if (!isRefreshing) {
+                refreshRam()
+            }
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -214,13 +231,26 @@ fun ShizuGuardApp(shizukuSignal: Int) {
                     onSoftCloseAll = {
                         scope.launch {
                             isRefreshing = true
+                            val currentList = snapshot?.apps ?: emptyList()
                             val res = withContext(Dispatchers.IO) {
-                                HybridEngine.performSoftClose(context, userWhitelist)
+                                HybridEngine.performSoftCloseLive(
+                                    context = context,
+                                    userWhitelist = userWhitelist,
+                                    targets = currentList
+                                ) { app, idx, total ->
+                                    scope.launch(Dispatchers.Main) {
+                                        statusBanner = "Cerrando ($idx/$total): ${app.appName}..."
+                                        snapshot = snapshot?.copy(
+                                            apps = snapshot?.apps?.filterNot { it.packageName == app.packageName }
+                                                ?: emptyList()
+                                        )
+                                    }
+                                }
                             }
                             prefs.lastSweepTimeMs = res.timestampMs
                             prefs.lastSweepClosedCount = res.closedCount
                             statusBanner =
-                                "Cierre suave (${if (res.usedShizuku) "Shizuku" else "Respaldo"}): ${res.closedCount} apps • ${res.ramFreedMb} MB liberados"
+                                "Cierre real (${if (res.usedShizuku) "Shizuku" else "Respaldo"}): ${res.closedCount} apps cerradas • ${res.ramFreedMb} MB liberados"
                             refreshRam()
                         }
                     },
@@ -282,6 +312,8 @@ fun ShizuGuardApp(shizukuSignal: Int) {
                     prefs = prefs,
                     onRefreshShizuku = {
                         scope.launch {
+                            ShizukuBridge.requestBinder(context)
+                            delay(350L)
                             shizukuStatus = ShizukuBridge.getStatus()
                             if (shizukuStatus == ShizukuMode.CONNECTED) {
                                 withContext(Dispatchers.IO) { ShizukuBridge.applySelfShield(context) }
@@ -1151,7 +1183,7 @@ fun SettingsScreen(
                                 val (ok, out) = withContext(Dispatchers.IO) {
                                     ShizukuBridge.execShell("id", 5L)
                                 }
-                                shellTestMsg = if (ok) "Shell OK: ${out.trim()}" else "Sin conexión Shizuku (Modo Respaldo activo)"
+                                                                shellTestMsg = if (ok) "Shell OK: ${out.trim()}" else ShizukuBridge.getDiagnosticInfo()
                             }
                         },
                         modifier = Modifier.weight(1f)

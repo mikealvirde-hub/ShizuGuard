@@ -11,8 +11,12 @@ import android.os.Environment
 import android.os.Process
 import android.os.StatFs
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 object HybridEngine {
+
+    // Registro en memoria de apps cerradas en modo respaldo para no volver a listarlas hasta que se reabran
+    private val fallbackKilledAt = ConcurrentHashMap<String, Long>()
 
     fun hasUsageStatsPermission(context: Context): Boolean {
         return try {
@@ -47,8 +51,6 @@ object HybridEngine {
 
     /**
      * Obtiene una fotografía 100% real de la RAM del sistema y de las apps activas.
-     * Con Shizuku: lee PSS real en MB desde `dumpsys meminfo`.
-     * Sin Shizuku: lee RAM real con ActivityManager y procesos recientes reales con UsageStatsManager.
      */
     fun getRamSnapshot(context: Context, userWhitelist: Set<String>): RamSnapshot {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
@@ -91,7 +93,6 @@ object HybridEngine {
 
         val pssByPackageKb = mutableMapOf<String, Long>()
         var inSection = false
-        // Ejemplo de línea: "    123,456K: com.whatsapp (pid 12345 / activities)"
         val regex = Regex("""^\s*([\d,]+)K:\s+([a-zA-Z0-9._]+)(?::[^\s]+)?\s+\(pid\s+\d+""")
 
         for (line in output.lineSequence()) {
@@ -149,12 +150,15 @@ object HybridEngine {
     ): List<RunningAppInfo> {
         val activePkgs = linkedSetOf<String>()
 
-        // 1. Procesos visibles por ActivityManager
         am.runningAppProcesses?.forEach { proc ->
-            proc.pkgList?.forEach { activePkgs.add(it) }
+            proc.pkgList?.forEach { pkg ->
+                val killedTs = fallbackKilledAt[pkg] ?: 0L
+                if (System.currentTimeMillis() - killedTs > 15_000L || pkg == context.packageName) {
+                    activePkgs.add(pkg)
+                }
+            }
         }
 
-        // 2. Apps activas recientes reales vía UsageStatsManager (últimos 45 min)
         if (hasUsageStatsPermission(context)) {
             try {
                 val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
@@ -164,7 +168,10 @@ object HybridEngine {
                     now - 45L * 60L * 1000L,
                     now
                 )
-                stats?.filter { it.lastTimeUsed >= now - 45L * 60L * 1000L }
+                stats?.filter { stat ->
+                    val killedTs = fallbackKilledAt[stat.packageName] ?: 0L
+                    stat.lastTimeUsed >= now - 45L * 60L * 1000L && stat.lastTimeUsed > killedTs
+                }
                     ?.sortedByDescending { it.lastTimeUsed }
                     ?.forEach { activePkgs.add(it.packageName) }
             } catch (_: Exception) {
@@ -189,7 +196,7 @@ object HybridEngine {
                 RunningAppInfo(
                     packageName = pkg,
                     appName = label,
-                    ramMb = 0, // En modo respaldo no inventamos MB; se muestra "Activo"
+                    ramMb = 0,
                     isSystem = isSystem,
                     isProtected = protected,
                     protectionReason = reason
@@ -200,8 +207,56 @@ object HybridEngine {
     }
 
     /**
+     * Cierre suave en tiempo real con progreso app por app.
+     */
+    fun performSoftCloseLive(
+        context: Context,
+        userWhitelist: Set<String>,
+        targets: List<RunningAppInfo>,
+        onAppClosed: (app: RunningAppInfo, index: Int, total: Int) -> Unit
+    ): SoftCloseResult {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val beforeMem = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(beforeMem)
+
+        val shizukuActive = ShizukuBridge.isReady()
+        val closable = targets.filter { !it.isProtected }
+        var closedCount = 0
+
+        closable.forEachIndexed { idx, app ->
+            if (shizukuActive) {
+                ShizukuBridge.execShell("am kill ${app.packageName}", 5L)
+                closedCount++
+            } else {
+                try {
+                    am.killBackgroundProcesses(app.packageName)
+                    fallbackKilledAt[app.packageName] = System.currentTimeMillis()
+                    closedCount++
+                } catch (_: Exception) {
+                }
+            }
+            onAppClosed(app, idx + 1, closable.size)
+            try {
+                Thread.sleep(90)
+            } catch (_: InterruptedException) {
+            }
+        }
+
+        val afterMem = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(afterMem)
+        val freedMb = ((afterMem.availMem - beforeMem.availMem) / (1024L * 1024L))
+            .toInt()
+            .coerceAtLeast(0)
+
+        return SoftCloseResult(
+            closedCount = closedCount,
+            ramFreedMb = freedMb,
+            usedShizuku = shizukuActive
+        )
+    }
+
+    /**
      * Cierre suave real (`am kill` con Shizuku o `killBackgroundProcesses` en respaldo).
-     * NUNCA usa force-stop para no cortar notificaciones push.
      */
     fun performSoftClose(
         context: Context,
@@ -223,6 +278,7 @@ object HybridEngine {
                     if (ok) closedCount = 1
                 } else {
                     am.killBackgroundProcesses(specificPackage)
+                    fallbackKilledAt[specificPackage] = System.currentTimeMillis()
                     closedCount = 1
                 }
             }
@@ -231,14 +287,15 @@ object HybridEngine {
             val targets = snapshot.apps.filter { !it.isProtected }.map { it.packageName }.distinct()
 
             if (shizukuActive && targets.isNotEmpty()) {
-                // Ejecutar am kill en lote para máxima rapidez
                 val batchCmd = targets.joinToString(" ; ") { "am kill $it" }
                 ShizukuBridge.execShell(batchCmd, timeoutSeconds = 20L)
                 closedCount = targets.size
             } else {
+                val now = System.currentTimeMillis()
                 targets.forEach { pkg ->
                     try {
                         am.killBackgroundProcesses(pkg)
+                        fallbackKilledAt[pkg] = now
                         closedCount++
                     } catch (_: Exception) {
                     }
@@ -264,9 +321,6 @@ object HybridEngine {
         )
     }
 
-    /**
-     * Analiza basura real en el dispositivo (cadáveres de apps desinstaladas, temporales, logs, miniaturas y carpetas vacías).
-     */
     fun analyzeJunk(context: Context): JunkAnalysis {
         val shizukuActive = ShizukuBridge.isReady()
         val hasStorage = hasAllFilesPermission()
@@ -278,7 +332,6 @@ object HybridEngine {
         var tempBytes = 0L
         var emptyDirs = 0
 
-        // 1. Cadáveres en /sdcard/Android/data y /sdcard/Android/obb (vía Shizuku)
         if (shizukuActive) {
             val (_, dataList) = ShizukuBridge.execShell(
                 "ls -1 /sdcard/Android/data /sdcard/Android/obb 2>/dev/null",
@@ -303,7 +356,6 @@ object HybridEngine {
             }
         }
 
-        // 2. Archivos temporales, logs, miniaturas y carpetas vacías en /sdcard/
         if (hasStorage) {
             val root = Environment.getExternalStorageDirectory()
             if (root != null && root.exists()) {
@@ -330,12 +382,6 @@ object HybridEngine {
         )
     }
 
-    /**
-     * Limpieza profunda 100% real:
-     * - Con Shizuku: purga caché global con `pm trim-caches` midiendo espacio libre real antes/después,
-     *   borra cadáveres de apps desinstaladas en Android/data y Android/obb, y limpia temporales/miniaturas.
-     * - Sin Shizuku: limpia archivos basura accesibles en /sdcard/ y reporta 0 MB en caché sin inventar datos.
-     */
     fun performDeepClean(context: Context, triggerLabel: String): CleanRecord {
         val shizukuActive = ShizukuBridge.isReady()
         val hasStorage = hasAllFilesPermission()
@@ -345,7 +391,6 @@ object HybridEngine {
         var junkFreedBytes = 0L
         var filesRemoved = 0
 
-        // 1. Purga real de caché global de todas las apps vía Shizuku
         if (shizukuActive) {
             val beforeFree = getDataFreeBytes()
             ShizukuBridge.execShell("pm trim-caches 100G", timeoutSeconds = 20L)
@@ -356,7 +401,6 @@ object HybridEngine {
             val afterFree = getDataFreeBytes()
             cacheFreedBytes = (afterFree - beforeFree).coerceAtLeast(0L)
 
-            // 2. Eliminar cadáveres reales en Android/data y Android/obb
             val (_, dataOut) = ShizukuBridge.execShell("ls -1 /sdcard/Android/data 2>/dev/null", 8L)
             val orphanData = dataOut.lineSequence()
                 .map { it.trim() }
@@ -392,7 +436,6 @@ object HybridEngine {
             }
         }
 
-        // 3. Borrado real de temporales, logs, miniaturas y carpetas vacías en /sdcard/
         if (hasStorage) {
             val root = Environment.getExternalStorageDirectory()
             if (root != null && root.exists()) {

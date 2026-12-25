@@ -3,6 +3,7 @@ package com.mike.shizuguard
 import android.content.Context
 import android.content.pm.PackageManager
 import rikka.shizuku.Shizuku
+import rikka.shizuku.ShizukuProvider
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.util.concurrent.TimeUnit
@@ -10,6 +11,18 @@ import java.util.concurrent.TimeUnit
 object ShizukuBridge {
 
     const val SHIZUKU_PERMISSION_REQUEST_CODE = 9042
+
+    /**
+     * Solicita explícitamente el binder a Shizuku / Shizuku Next si aún no ha llegado.
+     */
+    fun requestBinder(context: Context) {
+        try {
+            if (!Shizuku.pingBinder()) {
+                ShizukuProvider.requestBinderForNonProviderProcess(context.applicationContext)
+            }
+        } catch (_: Throwable) {
+        }
+    }
 
     fun getStatus(): ShizukuMode {
         return try {
@@ -33,6 +46,22 @@ object ShizukuBridge {
                 Shizuku.requestPermission(SHIZUKU_PERMISSION_REQUEST_CODE)
             }
         } catch (_: Throwable) {
+        }
+    }
+
+    fun getDiagnosticInfo(): String {
+        return try {
+            val ping = Shizuku.pingBinder()
+            if (!ping) {
+                "pingBinder=false (Shizuku no envió el binder aún)"
+            } else {
+                val perm = Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+                val uid = try { Shizuku.getUid() } catch (_: Throwable) { -1 }
+                val ver = try { Shizuku.getVersion() } catch (_: Throwable) { -1 }
+                "pingBinder=true, permiso=$perm, uid=$uid, ver=$ver"
+            }
+        } catch (t: Throwable) {
+            "Error: ${t.message}"
         }
     }
 

@@ -452,8 +452,7 @@ fun MonitorScreen(
                 ) {
                     Text(
                         text = if (shizukuStatus != ShizukuMode.CONNECTED)
-                            "Sin procesos visibles en esta vista.
-Activa Acceso de uso en Ajustes o vincula Shizuku."
+                            "Sin procesos visibles en esta vista.\nActiva Acceso de uso en Ajustes o vincula Shizuku."
                         else
                             "Sin procesos activos en esta categoría.",
                         color = TextMuted,

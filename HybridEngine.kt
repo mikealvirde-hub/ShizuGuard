@@ -293,11 +293,11 @@ object HybridEngine {
             corpsesCount = orphanFolders.size
             if (orphanFolders.isNotEmpty()) {
                 val duCmd = orphanFolders.take(40).joinToString(" ") {
-                    ""/sdcard/Android/data/$it" "/sdcard/Android/obb/$it""
+                    "\"/sdcard/Android/data/$it\" \"/sdcard/Android/obb/$it\""
                 }
                 val (_, duOut) = ShizukuBridge.execShell("du -sk $duCmd 2>/dev/null", 12L)
                 for (line in duOut.lineSequence()) {
-                    val kb = line.trim().substringBefore("	").substringBefore(" ").toLongOrNull() ?: 0L
+                    val kb = line.trim().substringBefore("\t").substringBefore(" ").toLongOrNull() ?: 0L
                     corpsesBytes += kb * 1024L
                 }
             }
@@ -365,9 +365,9 @@ object HybridEngine {
 
             for (pkg in orphanData) {
                 val path = "/sdcard/Android/data/$pkg"
-                val (_, duOut) = ShizukuBridge.execShell("du -sk "$path" 2>/dev/null", 5L)
-                val kb = duOut.trim().substringBefore("	").substringBefore(" ").toLongOrNull() ?: 0L
-                val (rmOk, _) = ShizukuBridge.execShell("rm -rf "$path"", 8L)
+                val (_, duOut) = ShizukuBridge.execShell("du -sk \"$path\" 2>/dev/null", 5L)
+                val kb = duOut.trim().substringBefore("\t").substringBefore(" ").toLongOrNull() ?: 0L
+                val (rmOk, _) = ShizukuBridge.execShell("rm -rf \"$path\"", 8L)
                 if (rmOk) {
                     junkFreedBytes += kb * 1024L
                     filesRemoved++
@@ -382,9 +382,9 @@ object HybridEngine {
 
             for (pkg in orphanObb) {
                 val path = "/sdcard/Android/obb/$pkg"
-                val (_, duOut) = ShizukuBridge.execShell("du -sk "$path" 2>/dev/null", 5L)
-                val kb = duOut.trim().substringBefore("	").substringBefore(" ").toLongOrNull() ?: 0L
-                val (rmOk, _) = ShizukuBridge.execShell("rm -rf "$path"", 8L)
+                val (_, duOut) = ShizukuBridge.execShell("du -sk \"$path\" 2>/dev/null", 5L)
+                val kb = duOut.trim().substringBefore("\t").substringBefore(" ").toLongOrNull() ?: 0L
+                val (rmOk, _) = ShizukuBridge.execShell("rm -rf \"$path\"", 8L)
                 if (rmOk) {
                     junkFreedBytes += kb * 1024L
                     filesRemoved++

@@ -60,8 +60,7 @@ object ShizukuBridge {
             val reader = BufferedReader(InputStreamReader(process.inputStream))
             var line: String?
             while (reader.readLine().also { line = it } != null) {
-                output.append(line).append("
-")
+                output.append(line).append("\n")
             }
             reader.close()
 

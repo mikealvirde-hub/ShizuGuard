@@ -1,0 +1,62 @@
+name: Build ShizuGuard APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Organizar archivos planos en estructura Android
+        run: |
+          mkdir -p app/src/main/java/com/mike/shizuguard
+          mkdir -p app/src/main/res/drawable
+          mkdir -p app/src/main/res/mipmap-anydpi-v26
+          mkdir -p app/src/main/res/values
+
+          # Archivos Gradle
+          mv root_build.gradle.kts build.gradle.kts
+          mv app_build.gradle.kts app/build.gradle.kts
+          mv proguard-rules.pro app/proguard-rules.pro
+
+          # Manifest
+          mv AndroidManifest.xml app/src/main/AndroidManifest.xml
+
+          # Código fuente Kotlin
+          mv *.kt app/src/main/java/com/mike/shizuguard/
+
+          # Recursos XML (Ícono RAM vectorizado y temas)
+          mv ic_launcher.xml app/src/main/res/mipmap-anydpi-v26/
+          mv ic_launcher_round.xml app/src/main/res/mipmap-anydpi-v26/
+          mv ic_launcher_background.xml app/src/main/res/drawable/
+          mv ic_launcher_foreground.xml app/src/main/res/drawable/
+          mv ic_stat_guard.xml app/src/main/res/drawable/
+          mv strings.xml app/src/main/res/values/
+          mv themes.xml app/src/main/res/values/
+
+      - name: Configurar Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Compilar APK Debug
+        run: gradle assembleDebug --no-daemon
+
+      - name: Subir APK compilado
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShizuGuard-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14

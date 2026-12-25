@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Pines inferiores de módulo RAM (dorado/cian neón) -->
+    <path
+        android:pathData="M31,72 L31,79 M38,72 L38,79 M45,72 L45,79 M54,72 L54,79 M63,72 L63,79 M70,72 L70,79 M77,72 L77,79"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeColor="#22D3EE" />
+
+    <!-- Pines superiores decorativos -->
+    <path
+        android:pathData="M36,29 L36,34 M45,29 L45,34 M54,29 L54,34 M63,29 L63,34 M72,29 L72,34"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:strokeColor="#C084FC" />
+
+    <!-- Cuerpo principal del módulo de RAM -->
+    <path android:pathData="M24,35 C24,33.3 25.3,32 27,32 L81,32 C82.7,32 84,33.3 84,35 L84,69 C84,70.7 82.7,72 81,72 L27,72 C25.3,72 24,70.7 24,69 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="24"
+                android:startY="32"
+                android:endX="84"
+                android:endY="72"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#7C3AED" />
+                <item android:offset="1.0" android:color="#4C1D95" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Borde brillante del módulo RAM -->
+    <path
+        android:pathData="M24,35 C24,33.3 25.3,32 27,32 L81,32 C82.7,32 84,33.3 84,35 L84,69 C84,70.7 82.7,72 81,72 L27,72 C25.3,72 24,70.7 24,69 Z"
+        android:strokeWidth="1.8"
+        android:strokeColor="#C084FC"
+        android:fillColor="#00000000" />
+
+    <!-- Tres chips de memoria internos -->
+    <path
+        android:pathData="M30,42 L40,42 L40,62 L30,62 Z"
+        android:fillColor="#160E2B" />
+    <path
+        android:pathData="M68,42 L78,42 L78,62 L68,62 Z"
+        android:fillColor="#160E2B" />
+
+    <!-- Escudo central de protección (ShizuGuard) -->
+    <path android:pathData="M54,37 L65,41.5 L65,52 C65,59.5 60.2,65.2 54,67.8 C47.8,65.2 43,59.5 43,52 L43,41.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="43"
+                android:startY="37"
+                android:endX="65"
+                android:endY="68"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#22D3EE" />
+                <item android:offset="1.0" android:color="#9B6BFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Rayo interior del escudo -->
+    <path
+        android:pathData="M55.5,43.5 L49.5,53 L54,53 L52.5,61 L58.8,51 L54.2,51 Z"
+        android:fillColor="#090612" />
+</vector>
